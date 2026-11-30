@@ -37,6 +37,10 @@ static animationData* currentAnimation = NULL;
 		savedSize = frame.size;
 		actDivider = NSNotFound;
 		canDragWindow = NO;
+// Subviews fill their dirty rect with the split view's background. Since macOS 14, views no
+// longer clip drawing to their bounds by default, so a later subview's fill could cover its
+// neighbors. Restore the clipping this class was written for.
+		[self setClipsToBounds:YES];
 	}
 	return self;
 }
@@ -585,6 +589,7 @@ static animationData* currentAnimation = NULL;
 		identifier = @"";
 		actDivider = NSNotFound;
 		canDragWindow = NO;
+		[self setClipsToBounds:YES];
 		previous = [self frame];
 		savedSize = previous.size;
 		if (previous.origin.x>=WAYOUT) {
