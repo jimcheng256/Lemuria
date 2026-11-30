@@ -27,6 +27,9 @@
 - (void) sliderClicked:(id) sender;
 @end
 
+const CGFloat RDNestedViewListMinimumWidth = 120.0;
+const CGFloat RDNestedViewListDefaultWidth = 200.0;
+
 @implementation RDNestedOutlineView
 
 #pragma mark Core View Functions
@@ -39,15 +42,14 @@
         _rdSaveID = [[NSString stringWithFormat:@"lemuria.outlineView.width.%@", name] retain];
         
         NSString *outlineString = [[NSUserDefaults standardUserDefaults] stringForKey:_rdSaveID];
-        if (!outlineString || ![outlineString length])
-            outlineWidth = 200.0f;
-        else 
-            outlineWidth = [outlineString floatValue];
-            
-        if (!outlineWidth)
-            _rdViewCollapsed = YES;
+        float savedWidth = [outlineString floatValue];
+        _rdViewCollapsed = ([outlineString length] && !savedWidth);
+
+        // Older builds could save a sliver; restore those at the default width.
+        if (savedWidth < RDNestedViewListMinimumWidth)
+            outlineWidth = RDNestedViewListDefaultWidth;
         else
-            _rdViewCollapsed = NO;
+            outlineWidth = savedWidth;
             
         _rdExpandedSize = 0.0f;
 
@@ -118,6 +120,7 @@
         [_rdOutlineContainer setCanCollapse:YES];
         [_rdOutlineContainer setAutoresizingMask:(NSViewHeightSizable | NSViewMaxXMargin)];
         [self addSubview:_rdOutlineContainer atPosition:0];
+        [_rdOutlineContainer setMinDimension:RDNestedViewListMinimumWidth andMaxDimension:0.0];
         [_rdOutlineView setHeaderView:nil];
         [_rdOutlineView sizeToFit];
         
@@ -157,6 +160,8 @@
         [self setDividerThickness:0.5];
         [self setBackground:[NSColor lightGrayColor]];
         [self restoreState:YES];
+        // The saved split state may predate the minimum width; apply it now.
+        [self adjustSubviews];
         
         _rdBottomBarLastClick = 0;
                         
@@ -459,11 +464,9 @@
     if (![_rdOutlineContainer isCollapsed])
         return;
 
-    float dimension = [_rdOutlineContainer dimension];
-    if (dimension < 25.0) {
-        dimension = 25.0;
-        [_rdOutlineContainer setDimension:25.0];
-    }
+    // Expanding restores the fraction saved at collapse, which may be a sliver.
+    float dimension = MAX([_rdOutlineContainer dimension], RDNestedViewListMinimumWidth);
+    [_rdOutlineContainer setDimension:dimension];
     NSRect windowRect = [[self window] frame];
     float divWidth = [self dividerThickness];
     windowRect.size.width += dimension + divWidth + 5;
@@ -817,7 +820,13 @@
 
 - (void) scrollViewChanged:(NSNotification *) notification
 {
+    // Only save widths the view list can restore at.
+    if ([_rdOutlineContainer isCollapsed])
+        return;
+
     float width = [[notification object] frame].size.width;
+    if (width < RDNestedViewListMinimumWidth)
+        return;
 
     NSString *myString = [NSString stringWithFormat:@"%f", width];
     [[NSUserDefaults standardUserDefaults] setObject:myString forKey:_rdSaveID];

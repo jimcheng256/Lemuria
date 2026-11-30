@@ -57,3 +57,44 @@ Both lookups now use `NSUInteger`. Atlantis covers the path with the
 hosted test
 `RDAtlantisSpawnTests.testWorldOutputCreatesCaptureSpawnUnderPlaceholderPath`,
 which fails with the original `int` lookups.
+
+## The view list could be dragged or restored as a sliver (fixed)
+
+`RDNestedSourceView` and `RDNestedOutlineView` set no minimum width on the
+view list container, so `RBSplitSubview` used its default of 1 point. A
+drag could leave the list a few points wide without collapsing it. Both
+`lemuria.outlineView.width.<window>` and `RBSplitView V <window>` saved
+that width, and restore applied it unchecked. `expandViewList` expanded a
+collapsed list to at least 25 points. The only drag handle is in the list's
+bottom bar, and the divider is a transparent 1-point image, so a collapsed
+or narrow list could not be reopened without a bound toggle action.
+
+The container now has a minimum of `RDNestedViewListMinimumWidth`. Saved
+widths below it restore at `RDNestedViewListDefaultWidth`, layout is
+adjusted after `restoreState:`, expanding uses at least the minimum, and
+widths are not saved while collapsed or below the minimum. Atlantis
+covers this in `SpawnListSidebarTests` and adds a Window menu item that
+toggles the list.
+
+## Source view dealloc released its ivars twice (fixed)
+
+`RDNestedSourceView` inherits all of its instance variables from
+`RDNestedOutlineView`, but its `dealloc` released each of them and then
+called `[super dealloc]`, which released them again. Deallocating a source
+view over-released the save key, view collection, tab view, outline and
+scroll views, both split containers, and the bottom bar. Whether that
+crashed depended on reuse of the freed memory; the Atlantis sidebar tests
+crashed in `objc_release` under `-[RDNestedOutlineView dealloc]`. The
+subclass `dealloc` is removed.
+
+## Tab view reports its view list state inverted
+
+`RDNestedTabView isViewListCollapsed` returns `YES` when the tab type is
+`NSTopTabsBezelBorder`, which is the state `expandViewList` sets. A toggle
+therefore expands a visible list and collapses a hidden one, so it never
+changes anything. `RDNestedViewManager syncDisplayClass` uses this class
+for the `tabbed` style, while `init` uses `RDNestedTabBarView` for the same
+style. This finding is based on source inspection.
+
+For a future fix, invert the check and confirm which class each code path
+should use for `tabbed`.

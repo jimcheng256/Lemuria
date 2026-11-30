@@ -16,6 +16,11 @@
 @protocol RDNestedViewDescriptor;
 @protocol RDNestedViewDisplay;
 
+// The view list (sidebar) can collapse, but while visible it is never narrower
+// than the minimum width. Saved widths below the minimum restore at the default.
+extern const CGFloat RDNestedViewListMinimumWidth;
+extern const CGFloat RDNestedViewListDefaultWidth;
+
 @interface RDNestedOutlineView : RBSplitView <RDNestedViewDisplay,NSOutlineViewDelegate,NSOutlineViewDataSource> {
 
     NSTabView                *_rdTabView;
