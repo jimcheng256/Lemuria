@@ -98,3 +98,31 @@ style. This finding is based on source inspection.
 
 For a future fix, invert the check and confirm which class each code path
 should use for `tabbed`.
+
+## The view list draws nothing inside the split view on macOS 26
+
+On macOS 26 (Darwin 25), `RDNestedSourceView` and `RDNestedOutlineView`
+render as the split view's light gray background only, with no view list
+or content. This includes a freshly created view at the default 200-point
+width with no saved state. The same result occurs with the code before
+the view list minimum-width fix, so that fix did not cause it. While
+saved state shrank the list to a sliver, the problem was not visible.
+
+Atlantis reproduced this in hosted tests with an `RDNestedViewWindow`
+shown on screen and given a display pass:
+
+- The layout is correct. The list's scroll view, clip view, outline view,
+  and bottom bar fill the list container, and none is hidden.
+- Rendering the list container or its scroll view alone shows the
+  expected light-blue list background and the bottom bar thumb.
+- Rendering the whole `RDNestedOutlineView`, with either `cacheDisplay`
+  or `CALayer renderInContext:`, shows only the gray background.
+- A plain `NSScrollView` and `NSOutlineView` in an ordinary window render
+  normally in the same environment.
+
+The cause is not yet known. The failure is in how the `RBSplitView`
+subclass composites its subviews. Its layer tree includes AppKit
+`ContentLayer` sublayers much larger than their views, such as 1012 by
+532 points inside a 200-point-wide container. Start with
+`RBSplitView`/`RBSplitSubview` drawing, opacity, and flipped-coordinate
+overrides, and confirm on screen as well as offscreen.
