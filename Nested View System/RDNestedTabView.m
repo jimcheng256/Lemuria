@@ -106,7 +106,7 @@
         return;
         
     NSArray *flattened = [_rdViewCollection realViewsFlattened];
-    int pos = [flattened indexOfObject:aView];
+    NSUInteger pos = [flattened indexOfObject:aView];
     if (pos != NSNotFound) {
         NSTabViewItem *item = [self newItemForView:aView];
         [self insertTabViewItem:item atIndex:pos];
