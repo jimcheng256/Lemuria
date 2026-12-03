@@ -448,6 +448,8 @@
         [tempString release];
     
     NSString *searchMe = [[self textStorage] string];
+    if (_rdLastEndPos > [searchMe length])
+        _rdLastEndPos = 0;
     NSRange searchRange = NSMakeRange(_rdLastEndPos,[searchMe length] - _rdLastEndPos);
     
     NSRange foundSearchRange = [searchMe rangeOfString:_rdLastSearch options:NSCaseInsensitiveSearch range:searchRange];
@@ -475,22 +477,18 @@
         if (eatLines > _rdTotalLines)
             eatLines = _rdTotalLines;
 
-        const char *mainString = [[[self textStorage] string] cStringUsingEncoding:NSUTF8StringEncoding];
-        const char *ptr, *lastPtr;
-        unsigned int mainLength = [[self textStorage] length];
+        // Scan in UTF-16 units, so the range matches the text storage.
+        NSString *mainString = [[self textStorage] string];
+        NSUInteger mainLength = [mainString length];
         NSRange killRange = NSMakeRange(0,0);
         int eaten = 0;
-        lastPtr = mainString;
-        ptr = strchr(lastPtr,'\n');
-               
-        while (ptr && *ptr && (eaten < eatLines) && (ptr <  (mainString + mainLength))) {
+
+        while ((eaten < eatLines) && (killRange.length < mainLength)) {
+            NSRange newline = [mainString rangeOfString:@"\n" options:NSLiteralSearch range:NSMakeRange(killRange.length, mainLength - killRange.length)];
+            if (newline.location == NSNotFound)
+                break;
+            killRange.length = NSMaxRange(newline);
             eaten++;
-            killRange.length += ((ptr - lastPtr) + 1);
-            lastPtr = ptr + 1;
-            if (*lastPtr)
-                ptr = strchr(lastPtr,'\n');
-            else
-                ptr = 0;
         }
         
         _rdTotalLines -= eaten;
@@ -502,15 +500,12 @@
             if ((oldRange.length == 0) || (oldRange.length > mainLength))
                 isEnd = YES;
                 
-            NSTextContainer *container = [self textContainer];
-            NSLayoutManager *layout = [container layoutManager];
-            NSRange actualRange;
-            NSRange glyphRange = [layout glyphRangeForCharacterRange:killRange actualCharacterRange:&actualRange];
-            NSRect glyphRect = [layout boundingRectForGlyphRange:glyphRange inTextContainer:container];
-            
-            _rdHeightEaten = glyphRect.size.height;
-            
             [[self textStorage] deleteCharactersInRange:killRange];
+
+            if (_rdLastEndPos > killRange.length)
+                _rdLastEndPos -= killRange.length;
+            else
+                _rdLastEndPos = 0;
 
             if (!isEnd) {
                 if (oldRange.location < killRange.length) {
@@ -589,6 +584,8 @@
     [[self textStorage] beginEditing];
     [[self textStorage] deleteCharactersInRange:killRange];
     [[self textStorage] endEditing];
+    _rdTotalLines = 0;
+    _rdLastEndPos = 0;
 }
 
 - (void) forceLayout
@@ -633,6 +630,30 @@
     [self addLines:[_rdEditBuffer string]];
 
     NSTextStorage *storage = [self textStorage];
+
+    // While scrolled back, remember the character at the top of the view,
+    // counted from the end, so trimming can keep it in place. Measuring the
+    // removed text's height instead is wrong with non-contiguous layout,
+    // where the heights above the view are estimates.
+    NSUInteger anchorFromEnd = 0;
+    CGFloat anchorOffset = 0;
+    BOOL hasAnchor = NO;
+    BOOL willTrim = _rdMaxBufferLines && (_rdTotalLines >= _rdMaxBufferLines);
+    if (willTrim && isRdScroll && !shouldDisplay && [storage length]) {
+        NSLayoutManager *layout = [self layoutManager];
+        NSTextContainer *container = [self textContainer];
+        NSPoint origin = [self textContainerOrigin];
+        NSRect visible = [self visibleRect];
+        NSPoint top = NSMakePoint(NSMinX(visible) - origin.x, NSMinY(visible) - origin.y);
+        NSUInteger glyph = [layout glyphIndexForPoint:top inTextContainer:container];
+        NSRect fragment = [layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+        NSUInteger anchor = [layout characterIndexForGlyphAtIndex:glyph];
+        anchorFromEnd = [storage length] - anchor;
+        anchorOffset = NSMinY(visible) - (NSMinY(fragment) + origin.y);
+        hasAnchor = YES;
+    }
+    NSUInteger appended = [_rdEditBuffer length];
+
     [storage beginEditing];
     [storage appendAttributedString:_rdEditBuffer];
     [storage endEditing];
@@ -646,9 +667,20 @@
 
     if (constrained && !shouldDisplay) {
         visibleRect = [(RDScrollView *)tempView documentVisibleRect];
-        
-        visibleRect.origin.y -= _rdHeightEaten;
-        _rdHeightEaten = 0;
+
+        // The anchor keeps its distance from the end, plus the new text.
+        NSUInteger length = [storage length];
+        NSUInteger keptFromEnd = appended + anchorFromEnd;
+        if (hasAnchor && (length >= keptFromEnd)) {
+            NSLayoutManager *layout = [self layoutManager];
+            NSUInteger glyph = [layout glyphIndexForCharacterAtIndex:(length - keptFromEnd)];
+            NSRect fragment = [layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+            visibleRect.origin.y = NSMinY(fragment) + [self textContainerOrigin].y + anchorOffset;
+        }
+        else {
+            // The text at the top of the view was trimmed.
+            visibleRect.origin.y = 0;
+        }
         if ((visibleRect.origin.y + visibleRect.size.height) >= [self frame].size.height) {
             visibleRect.origin.y = [self frame].size.height - visibleRect.size.height;
         }
